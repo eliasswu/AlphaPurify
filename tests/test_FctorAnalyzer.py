@@ -49,3 +49,22 @@ def test_sheets(df):
     res = FA.create_single_fac_full_sheet(return_fig=True)
 
     assert not res.empty
+
+
+def test_run_uses_new_factor_data(df):
+    data = df[df["datetime"] < "2024-03-01"]
+    config = {"rebalance_periods": ("W",), "return_horizons": (1,)}
+    original = FactorAnalyzer(
+        data, "datetime", "symbol", "close", "factor",
+        research_cfg=config, analysis_cfg={"max_workers": 1},
+    )
+    reversed_factor = FactorAnalyzer(
+        data.assign(factor=-data["factor"]), "datetime", "symbol", "close", "factor",
+        research_cfg=config, analysis_cfg={"max_workers": 1},
+    )
+
+    original.run()
+    reversed_factor.run()
+
+    assert original.mean_ics_dict[1] > 0
+    assert reversed_factor.mean_ics_dict[1] == pytest.approx(-original.mean_ics_dict[1])
