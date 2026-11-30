@@ -1,4 +1,5 @@
 from datetime import timedelta
+from functools import lru_cache
 import numpy as np
 import polars as pl
 from joblib import Parallel, delayed
@@ -33,7 +34,11 @@ class AnalysisConfig:
     group_by: dict | None = None
     max_workers: int = -1
 
-_worker_df = None
+@lru_cache(maxsize=1)
+def _load_worker_df(path):
+    with pa.memory_map(path, "r") as source:
+        return pl.from_arrow(pa.ipc.open_file(source).read_all())
+
 
 class FactorAnalyzer():
     r"""
@@ -528,16 +533,8 @@ class FactorAnalyzer():
     
     def calc_stats_for_period(self,args):
         period, base_df_path = args
-        
-        global _worker_df
-
-        if _worker_df is None:
-            with pa.memory_map(base_df_path, "r") as source:
-                _worker_df = pl.from_arrow(
-                    pa.ipc.open_file(source).read_all()
-                )
         ###########################################贴标签分箱
-        df = _worker_df.clone()
+        df = _load_worker_df(base_df_path).clone()
         
         df = df.with_columns([
             pl.col(self.factor_name).rank("average", descending=False).over(self.trade_date_col).alias("rank"),
@@ -1326,15 +1323,7 @@ class FactorAnalyzer():
     
     def calc_stats_for_horizon(self,args):
         period, base_df_path = args
-        global _worker_df
-
-        if _worker_df is None:
-            with pa.memory_map(base_df_path, "r") as source:
-                _worker_df = pl.from_arrow(
-                    pa.ipc.open_file(source).read_all()
-                )
-
-        df = _worker_df.clone()
+        df = _load_worker_df(base_df_path).clone()
         
         corr = df.with_columns([
             pl.col(self.factor_name).rank("dense").over(self.trade_date_col).alias("factor_rank")
