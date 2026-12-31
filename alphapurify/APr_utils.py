@@ -148,14 +148,13 @@ METHOD_REGISTRY = {
         "ridge": {
             'description': "Perform cross-sectional factor neutralization using Ridge regression.",
             'params': {
-                "neutralizer_cols : list of str" : "Continuous control variables used in the OLS regression.",
-                "dummy_cols : list of str, optional" : "Categorical columns from which dummy variables are created. These are included as regressors in the OLS.",
+                "neutralizer_cols : list of str" : "Continuous control variables used in the Ridge regression.",
+                "dummy_cols : list of str, optional" : "Categorical columns from which dummy variables are created. These are included as regressors in the Ridge regression.",
                 "scale_X : bool, default False": "Whether to globally standardize continuous neutralizer variables before regression.",
-                "alpha : float, default 0.01": "Regularization strength for Ridge (L1 penalty). Higher values yield sparser models.",
+                "alpha : float, default 1.0": "Strength of the L2 penalty on the regression coefficients.",
                 "fit_intercept : bool, default True": "Whether Ridge should fit an intercept term.",
                 "max_iter : int, default 1000": "Maximum number of iterations for Ridge optimization.",
                 "tol : float, default 1e-4": "Convergence tolerance for Ridge optimization.",
-                "warm_start : bool, default False": "Whether to reuse the solution of the previous fit to speed up computation.",
                 "random_state : int, optional": "Random seed for reproducibility."
             }
         },
@@ -1340,20 +1339,18 @@ def ridge_neutralize(
     random_state = None
 ) -> pl.DataFrame:
     """
-    Perform cross-sectional factor neutralization using Lasso regression.
+    Perform cross-sectional factor neutralization using Ridge regression.
 
-    This function applies L1-regularized linear regression (Lasso) to remove the
-    influence of specified neutralizer variables—both continuous and dummy-encoded—
-    from a target factor. Neutralization is performed independently within each
-    cross-section grouped by 'datetime'. The returned factor values represent the
-    residuals from the Lasso model, effectively yielding a cross-sectionally
-    neutralized factor.
+    Fit a separate Ridge model for each value of trade_date_col and replace
+    the factor values with the residuals from that model.
 
     Parameters
     ----------
     pl_df : pl.DataFrame
         Input DataFrame containing [trade_date_col, symbol_col, factor_col] together with
         all continuous neutralizers and categorical columns (if any).
+    trade_date_col : str
+        Name of the column used to group observations by trading date.
     factor_col : str
         Name of the factor column to be neutralized.
     neutralizer_cols : list of str
@@ -1363,35 +1360,22 @@ def ridge_neutralize(
         are generated.
     scale_X : bool, default False
         Whether to standardize continuous neutralizers globally before regression.
-    alpha : float, default 0.01
-        L1 regularization strength for Lasso. Larger values produce sparser models.
+    alpha : float, default 1.0
+        Strength of the L2 penalty on the regression coefficients.
     fit_intercept : bool, default True
         Whether the Ridge model includes an intercept term.
     max_iter : int, default 1000
-        Maximum number of optimization iterations for Lasso.
+        Maximum number of optimization iterations for Ridge.
     tol : float, default 1e-4
         Convergence tolerance for the optimization solver.
-    warm_start : bool, default False
-        If True, reuse previous model coefficients to speed up fitting.
     random_state : int, optional
         Seed for random number generation, ensuring reproducibility.
 
     Returns
     -------
     pl.DataFrame
-        A Polars DataFrame containing [trade_date_col, symbol_col, factor_col], where
-        the factor values have been replaced with Lasso regression residuals,
-        representing the neutralized factor.
-
-    Notes
-    -----
-    - Preprocessing—including null removal, optional scaling, and dummy-variable
-    generation—is handled by `preprocess_for_neutralization()`.
-    - Each datetime slice is neutralized independently using a separate Lasso model.
-    - Lasso performs automatic feature selection, beneficial when dummy encoding
-    produces large sparse design matrices.
-    - If no regressors are available, the factor is returned unchanged.
-    - Parallel execution via joblib significantly speeds up processing on large universes.
+        The preprocessed DataFrame with factor_col replaced by Ridge residuals.
+        If there are no regressors, the factor values are unchanged.
     """
     df_pd, X_cols = preprocess_for_neutralization(
                             pl_df, factor_col, neutralizer_cols, dummy_cols, scale_X
